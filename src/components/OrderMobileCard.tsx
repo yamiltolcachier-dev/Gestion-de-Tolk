@@ -1,14 +1,18 @@
 import React from 'react';
-import { DollarSign, MessageSquare, Edit3, Trash2, CheckCircle2, Calendar, Receipt } from 'lucide-react';
+import { DollarSign, MessageSquare, Edit3, Trash2, CheckCircle2, Calendar, Receipt, Layers } from 'lucide-react';
 import { Pedido, EstadoPedido } from '../types';
 import { formatearPlata, obtenerBadgeEstado, formatearMes } from '../utils/helpers';
 
 interface OrderMobileCardProps {
   pedido: Pedido;
+  seleccionado: boolean;
+  onToggleSelect: (id: string) => void;
+  pedidosMismoCliente: Pedido[];
   onCambiarEstado: (id: string, nuevoEstado: EstadoPedido) => void;
   onCompletarPago: (id: string) => void;
   onCopiarWhatsApp: (p: Pedido) => void;
   onAbrirTicket: (p: Pedido) => void;
+  onAbrirTicketUnificado: (pedidosCliente: Pedido[]) => void;
   onEditar: (p: Pedido) => void;
   onEliminar: (p: Pedido) => void;
   ocultarProveedor?: boolean;
@@ -16,10 +20,14 @@ interface OrderMobileCardProps {
 
 export const OrderMobileCard: React.FC<OrderMobileCardProps> = ({
   pedido: p,
+  seleccionado,
+  onToggleSelect,
+  pedidosMismoCliente,
   onCambiarEstado,
   onCompletarPago,
   onCopiarWhatsApp,
   onAbrirTicket,
+  onAbrirTicketUnificado,
   onEditar,
   onEliminar,
   ocultarProveedor = false,
@@ -33,12 +41,24 @@ export const OrderMobileCard: React.FC<OrderMobileCardProps> = ({
   const badge = obtenerBadgeEstado(p.estado);
 
   return (
-    <div className="p-3.5 sm:p-4 space-y-3 bg-[#14171c]/60 hover:bg-[#14171c] transition border-b border-[#272c35]/70 last:border-b-0">
+    <div
+      className={`p-3.5 sm:p-4 space-y-3 transition border-b border-[#272c35]/70 last:border-b-0 ${
+        seleccionado ? 'bg-[#d4af37]/10' : 'bg-[#14171c]/60 hover:bg-[#14171c]'
+      }`}
+    >
       {/* Top Header of Card */}
       <div className="flex justify-between items-start gap-2">
-        <div className="flex-1 min-w-0">
-          <div className="flex items-center gap-2 flex-wrap">
-            <h4 className="font-bold text-white text-base truncate">{p.cliente}</h4>
+        <div className="flex items-start gap-2.5 flex-1 min-w-0">
+          <input
+            type="checkbox"
+            checked={seleccionado}
+            onChange={() => onToggleSelect(p.id)}
+            aria-label={`Seleccionar pedido de ${p.cliente}`}
+            className="w-4.5 h-4.5 mt-1 rounded accent-[#d4af37] cursor-pointer flex-shrink-0"
+          />
+          <div className="flex-1 min-w-0">
+            <div className="flex items-center gap-2 flex-wrap">
+              <h4 className="font-bold text-white text-base truncate">{p.cliente}</h4>
             {p.mesPedido && (
               <span className="inline-flex items-center gap-1 text-[10px] font-bold text-[#f7e5a8] bg-[#d4af37]/15 border border-[#d4af37]/30 px-1.5 py-0.5 rounded">
                 <Calendar className="w-2.5 h-2.5 text-[#d4af37]" />
@@ -65,11 +85,12 @@ export const OrderMobileCard: React.FC<OrderMobileCardProps> = ({
               </span>
             )}
           </p>
-          {p.notas && (
-            <p className="text-[11px] text-slate-400 italic mt-0.5 break-words">
-              {p.notas}
-            </p>
-          )}
+            {p.notas && (
+              <p className="text-[11px] text-slate-400 italic mt-0.5 break-words">
+                {p.notas}
+              </p>
+            )}
+          </div>
         </div>
 
         {/* Status Dropdown Pill */}
@@ -148,6 +169,17 @@ export const OrderMobileCard: React.FC<OrderMobileCardProps> = ({
           >
             <DollarSign className="w-3.5 h-3.5" />
             <span>Saldar 100%</span>
+          </button>
+        )}
+
+        {pedidosMismoCliente.length >= 2 && (
+          <button
+            type="button"
+            onClick={() => onAbrirTicketUnificado(pedidosMismoCliente)}
+            className="px-2.5 py-1.5 bg-gradient-to-r from-[#f3d06b] to-[#d4af37] text-[#08090b] rounded-xl text-xs font-extrabold flex items-center gap-1 shadow-sm active:scale-95 transition"
+          >
+            <Layers className="w-3.5 h-3.5 stroke-[2.5]" />
+            <span>Ticket Unificado ({pedidosMismoCliente.length} artículos)</span>
           </button>
         )}
 

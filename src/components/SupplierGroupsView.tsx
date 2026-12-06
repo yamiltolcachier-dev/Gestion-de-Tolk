@@ -1,16 +1,26 @@
 import React, { useState } from 'react';
 import { ChevronDown, MessageSquare, Building2, Package } from 'lucide-react';
 import { Pedido, EstadoPedido } from '../types';
-import { formatearPlata, generarMensajeWhatsAppProveedor, copiarAlPortapapeles } from '../utils/helpers';
+import {
+  formatearPlata,
+  generarMensajeWhatsAppProveedor,
+  copiarAlPortapapeles,
+  normalizarNombreCliente,
+} from '../utils/helpers';
 import { OrderTable } from './OrderTable';
 import { OrderMobileCard } from './OrderMobileCard';
 
 interface SupplierGroupsViewProps {
   pedidos: Pedido[];
+  selectedIds: string[];
+  onToggleSelect: (id: string) => void;
+  onToggleSelectAllVisible: (ids: string[], selected: boolean) => void;
+  pedidosPorCliente: Record<string, Pedido[]>;
   onCambiarEstado: (id: string, nuevoEstado: EstadoPedido) => void;
   onCompletarPago: (id: string) => void;
   onCopiarWhatsApp: (p: Pedido) => void;
   onAbrirTicket: (p: Pedido) => void;
+  onAbrirTicketUnificado: (pedidosCliente: Pedido[]) => void;
   onEditar: (p: Pedido) => void;
   onEliminar: (p: Pedido) => void;
   onMostrarToast: (msg: string, tipo?: 'success' | 'error') => void;
@@ -18,10 +28,15 @@ interface SupplierGroupsViewProps {
 
 export const SupplierGroupsView: React.FC<SupplierGroupsViewProps> = ({
   pedidos,
+  selectedIds,
+  onToggleSelect,
+  onToggleSelectAllVisible,
+  pedidosPorCliente,
   onCambiarEstado,
   onCompletarPago,
   onCopiarWhatsApp,
   onAbrirTicket,
+  onAbrirTicketUnificado,
   onEditar,
   onEliminar,
   onMostrarToast,
@@ -179,10 +194,15 @@ export const SupplierGroupsView: React.FC<SupplierGroupsViewProps> = ({
                 <div className="hidden lg:block">
                   <OrderTable
                     pedidos={items}
+                    selectedIds={selectedIds}
+                    onToggleSelect={onToggleSelect}
+                    onToggleSelectAllVisible={onToggleSelectAllVisible}
+                    pedidosPorCliente={pedidosPorCliente}
                     onCambiarEstado={onCambiarEstado}
                     onCompletarPago={onCompletarPago}
                     onCopiarWhatsApp={onCopiarWhatsApp}
                     onAbrirTicket={onAbrirTicket}
+                    onAbrirTicketUnificado={onAbrirTicketUnificado}
                     onEditar={onEditar}
                     onEliminar={onEliminar}
                     ocultarColumnaProveedor={true}
@@ -191,19 +211,27 @@ export const SupplierGroupsView: React.FC<SupplierGroupsViewProps> = ({
 
                 {/* Mobile Cards View */}
                 <div className="lg:hidden divide-y divide-[#272c35]/70">
-                  {items.map((p) => (
-                    <OrderMobileCard
-                      key={p.id}
-                      pedido={p}
-                      onCambiarEstado={onCambiarEstado}
-                      onCompletarPago={onCompletarPago}
-                      onCopiarWhatsApp={onCopiarWhatsApp}
-                      onAbrirTicket={onAbrirTicket}
-                      onEditar={onEditar}
-                      onEliminar={onEliminar}
-                      ocultarProveedor={true}
-                    />
-                  ))}
+                  {items.map((p) => {
+                    const claveCliente = normalizarNombreCliente(p.cliente);
+                    const mismos = claveCliente ? pedidosPorCliente[claveCliente] || [] : [];
+                    return (
+                      <OrderMobileCard
+                        key={p.id}
+                        pedido={p}
+                        seleccionado={selectedIds.includes(p.id)}
+                        onToggleSelect={onToggleSelect}
+                        pedidosMismoCliente={mismos}
+                        onCambiarEstado={onCambiarEstado}
+                        onCompletarPago={onCompletarPago}
+                        onCopiarWhatsApp={onCopiarWhatsApp}
+                        onAbrirTicket={onAbrirTicket}
+                        onAbrirTicketUnificado={onAbrirTicketUnificado}
+                        onEditar={onEditar}
+                        onEliminar={onEliminar}
+                        ocultarProveedor={true}
+                      />
+                    );
+                  })}
                 </div>
               </div>
             )}

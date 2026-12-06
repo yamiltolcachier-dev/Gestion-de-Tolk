@@ -6,16 +6,22 @@ import {
   formatearMes,
   generarMensajeWhatsAppProveedor,
   copiarAlPortapapeles,
+  normalizarNombreCliente,
 } from '../utils/helpers';
 import { OrderTable } from './OrderTable';
 import { OrderMobileCard } from './OrderMobileCard';
 
 interface MonthGroupsViewProps {
   pedidos: Pedido[];
+  selectedIds: string[];
+  onToggleSelect: (id: string) => void;
+  onToggleSelectAllVisible: (ids: string[], selected: boolean) => void;
+  pedidosPorCliente: Record<string, Pedido[]>;
   onCambiarEstado: (id: string, nuevoEstado: EstadoPedido) => void;
   onCompletarPago: (id: string) => void;
   onCopiarWhatsApp: (p: Pedido) => void;
   onAbrirTicket: (p: Pedido) => void;
+  onAbrirTicketUnificado: (pedidosCliente: Pedido[]) => void;
   onEditar: (p: Pedido) => void;
   onEliminar: (p: Pedido) => void;
   onMostrarToast: (msg: string, tipo?: 'success' | 'error') => void;
@@ -23,10 +29,15 @@ interface MonthGroupsViewProps {
 
 export const MonthGroupsView: React.FC<MonthGroupsViewProps> = ({
   pedidos,
+  selectedIds,
+  onToggleSelect,
+  onToggleSelectAllVisible,
+  pedidosPorCliente,
   onCambiarEstado,
   onCompletarPago,
   onCopiarWhatsApp,
   onAbrirTicket,
+  onAbrirTicketUnificado,
   onEditar,
   onEliminar,
   onMostrarToast,
@@ -236,10 +247,15 @@ export const MonthGroupsView: React.FC<MonthGroupsViewProps> = ({
                 <div className="hidden lg:block">
                   <OrderTable
                     pedidos={items}
+                    selectedIds={selectedIds}
+                    onToggleSelect={onToggleSelect}
+                    onToggleSelectAllVisible={onToggleSelectAllVisible}
+                    pedidosPorCliente={pedidosPorCliente}
                     onCambiarEstado={onCambiarEstado}
                     onCompletarPago={onCompletarPago}
                     onCopiarWhatsApp={onCopiarWhatsApp}
                     onAbrirTicket={onAbrirTicket}
+                    onAbrirTicketUnificado={onAbrirTicketUnificado}
                     onEditar={onEditar}
                     onEliminar={onEliminar}
                   />
@@ -247,18 +263,26 @@ export const MonthGroupsView: React.FC<MonthGroupsViewProps> = ({
 
                 {/* Mobile Cards View */}
                 <div className="lg:hidden divide-y divide-[#272c35]/70">
-                  {items.map((p) => (
-                    <OrderMobileCard
-                      key={p.id}
-                      pedido={p}
-                      onCambiarEstado={onCambiarEstado}
-                      onCompletarPago={onCompletarPago}
-                      onCopiarWhatsApp={onCopiarWhatsApp}
-                      onAbrirTicket={onAbrirTicket}
-                      onEditar={onEditar}
-                      onEliminar={onEliminar}
-                    />
-                  ))}
+                  {items.map((p) => {
+                    const claveCliente = normalizarNombreCliente(p.cliente);
+                    const mismos = claveCliente ? pedidosPorCliente[claveCliente] || [] : [];
+                    return (
+                      <OrderMobileCard
+                        key={p.id}
+                        pedido={p}
+                        seleccionado={selectedIds.includes(p.id)}
+                        onToggleSelect={onToggleSelect}
+                        pedidosMismoCliente={mismos}
+                        onCambiarEstado={onCambiarEstado}
+                        onCompletarPago={onCompletarPago}
+                        onCopiarWhatsApp={onCopiarWhatsApp}
+                        onAbrirTicket={onAbrirTicket}
+                        onAbrirTicketUnificado={onAbrirTicketUnificado}
+                        onEditar={onEditar}
+                        onEliminar={onEliminar}
+                      />
+                    );
+                  })}
                 </div>
               </div>
             )}

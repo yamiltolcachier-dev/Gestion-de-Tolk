@@ -25,6 +25,10 @@ export function formatearNumeroTicket(numero: number): string {
   return String(limpio).padStart(4, '0');
 }
 
+export function normalizarNombreCliente(nombre: string | undefined | null): string {
+  return (nombre || '').trim().replace(/\s+/g, ' ').toLowerCase();
+}
+
 export function formatearPlata(valor: number | undefined | null): string {
   const num = typeof valor === 'number' ? valor : parseFloat(String(valor)) || 0;
   return '$' + num.toLocaleString('es-AR', { minimumFractionDigits: 0, maximumFractionDigits: 2 });

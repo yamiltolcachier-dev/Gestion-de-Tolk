@@ -22,14 +22,14 @@ import {
 } from '../utils/helpers';
 
 interface TicketModalProps {
-  pedido: Pedido | null;
+  pedidos: Pedido[];
   numeroTicket: number;
   onCerrar: () => void;
   onMostrarToast: (msg: string, tipo?: 'success' | 'error') => void;
 }
 
 export const TicketModal: React.FC<TicketModalProps> = ({
-  pedido,
+  pedidos,
   numeroTicket,
   onCerrar,
   onMostrarToast,
@@ -40,8 +40,11 @@ export const TicketModal: React.FC<TicketModalProps> = ({
   const [compartiendo, setCompartiendo] = useState(false);
   const [mostrarEnlaceWhatsApp, setMostrarEnlaceWhatsApp] = useState(false);
 
+  const pedidosKey = pedidos.map((p) => p.id).join('|');
+  const tienePedidos = pedidos.length > 0;
+
   const fechaEmision = useMemo(() => {
-    if (!pedido) return '';
+    if (!tienePedidos) return '';
     const ahora = new Date();
     const fecha = ahora.toLocaleDateString('es-AR', {
       day: '2-digit',
@@ -53,23 +56,94 @@ export const TicketModal: React.FC<TicketModalProps> = ({
       minute: '2-digit',
     });
     return `${fecha} • ${hora}`;
-  }, [pedido]);
+  }, [tienePedidos, pedidosKey, numeroTicket]);
 
   const numeroTicketFormateado = formatearNumeroTicket(numeroTicket);
-  const whatsappUrl = 'https://wa.me/';
+
+  const { clienteDisplay, totalVenta, totalSena, saldoRestante, esConsolidado } = useMemo(() => {
+    if (pedidos.length === 0) {
+      return {
+        clienteDisplay: '',
+        totalVenta: 0,
+        totalSena: 0,
+        saldoRestante: 0,
+        esConsolidado: false,
+      };
+    }
+
+    const mapaClientes = new Map<string, string>();
+    let sumVenta = 0;
+    let sumSena = 0;
+
+    pedidos.forEach((p) => {
+      const limpio = (p.cliente || '').trim();
+      const clave = limpio.toLowerCase().replace(/\s+/g, ' ');
+      if (clave && !mapaClientes.has(clave)) {
+        mapaClientes.set(clave, limpio);
+      }
+      sumVenta += Number(p.precioVenta) || 0;
+      sumSena += Number(p.sena) || 0;
+    });
+
+    const nombres = Array.from(mapaClientes.values());
+    const clienteFinal =
+      nombres.length === 0
+        ? 'Cliente'
+        : nombres.length === 1
+          ? nombres[0]
+          : nombres.join(' / ');
+
+    return {
+      clienteDisplay: clienteFinal,
+      totalVenta: sumVenta,
+      totalSena: sumSena,
+      saldoRestante: Math.max(0, sumVenta - sumSena),
+      esConsolidado: pedidos.length > 1,
+    };
+  }, [pedidos]);
+
+  const construirNombreArchivo = () => {
+    const clienteLimpio = (clienteDisplay || 'cliente')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/gi, '_')
+      .replace(/^_+|_+$/g, '')
+      .slice(0, 30);
+    const fechaArchivo = new Date().toISOString().slice(0, 10);
+    const sufijoCantidad = esConsolidado ? `_x${pedidos.length}` : '';
+    return `Ticket_${numeroTicketFormateado}_Tolk_Importados_${clienteLimpio}${sufijoCantidad}_${fechaArchivo}.png`;
+  };
+
+  const construirMensajeCompartir = () => {
+    const titulo = saldoRestante === 0 ? 'COMPROBANTE DE PAGO TOTAL' : 'COMPROBANTE DE SEÑA';
+    if (!esConsolidado && pedidos[0]) {
+      const p = pedidos[0];
+      return `🧾 *TOLK IMPORTADOS* • N° TICKET ${numeroTicketFormateado}\n🏷️ ${titulo}\n👤 Cliente: ${clienteDisplay}\n🛍️ ${p.articulo}${p.numero ? ` (Talle: ${p.numero})` : ''}${p.color ? ` • ${p.color}` : ''}\n💲 Venta: ${formatearPlata(totalVenta)} | Seña: ${formatearPlata(totalSena)} | Saldo: ${formatearPlata(saldoRestante)}`;
+    }
+
+    const detalleItems = pedidos
+      .map((p, idx) => {
+        const v = Number(p.precioVenta) || 0;
+        const s = Number(p.sena) || 0;
+        let linea = `${idx + 1}. ${p.articulo}`;
+        if (p.numero) linea += ` | Talle: ${p.numero}`;
+        if (p.color) linea += ` | ${p.color}`;
+        linea += ` — ${formatearPlata(v)}`;
+        if (s > 0) linea += ` (Seña: ${formatearPlata(s)})`;
+        return linea;
+      })
+      .join('\n');
+
+    return `🧾 *TOLK IMPORTADOS* • N° TICKET ${numeroTicketFormateado}\n🏷️ ${titulo}\n👤 Cliente: ${clienteDisplay} (${pedidos.length} artículos)\n\n${detalleItems}\n\n💲 Total general: ${formatearPlata(totalVenta)}\n💵 Seña total: ${formatearPlata(totalSena)}\n⏳ Saldo restante total: ${formatearPlata(saldoRestante)}`;
+  };
+
+  const whatsappUrl = `https://wa.me/?text=${encodeURIComponent(construirMensajeCompartir())}`;
 
   const generarBlobTicket = async (): Promise<{ blob: Blob; nombreArchivo: string }> => {
     if (!ticketRef.current) {
       throw new Error('Ticket no disponible');
     }
 
-    const clienteLimpio = (pedido?.cliente || 'cliente')
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/gi, '_')
-      .replace(/^_+|_+$/g, '')
-      .slice(0, 30);
-    const fechaArchivo = new Date().toISOString().slice(0, 10);
-    const nombreArchivo = `Ticket_${numeroTicketFormateado}_Tolk_Importados_${clienteLimpio}_${fechaArchivo}.png`;
+    const nombreArchivo = construirNombreArchivo();
 
     let blob: Blob | null = null;
     try {
@@ -109,7 +183,7 @@ export const TicketModal: React.FC<TicketModalProps> = ({
   useEffect(() => {
     setMostrarEnlaceWhatsApp(false);
     preloadedBlobRef.current = null;
-    if (!pedido) return;
+    if (!tienePedidos) return;
 
     let cancelado = false;
     const timer = window.setTimeout(() => {
@@ -139,13 +213,10 @@ export const TicketModal: React.FC<TicketModalProps> = ({
       cancelado = true;
       window.clearTimeout(timer);
     };
-  }, [pedido?.id, numeroTicket, fechaEmision]);
+  }, [tienePedidos, pedidosKey, numeroTicket, fechaEmision]);
 
-  if (!pedido) return null;
+  if (!tienePedidos) return null;
 
-  const venta = Number(pedido.precioVenta) || 0;
-  const sena = Number(pedido.sena) || 0;
-  const saldoRestante = Math.max(0, venta - sena);
   const esPagoTotal = saldoRestante === 0;
   const tituloComprobante = esPagoTotal
     ? 'COMPROBANTE DE PAGO TOTAL'
@@ -159,16 +230,6 @@ export const TicketModal: React.FC<TicketModalProps> = ({
     document.body.appendChild(waLink);
     waLink.click();
     document.body.removeChild(waLink);
-  };
-
-  const construirNombreArchivo = () => {
-    const clienteLimpio = (pedido.cliente || 'cliente')
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/gi, '_')
-      .replace(/^_+|_+$/g, '')
-      .slice(0, 30);
-    const fechaArchivo = new Date().toISOString().slice(0, 10);
-    return `Ticket_${numeroTicketFormateado}_Tolk_Importados_${clienteLimpio}_${fechaArchivo}.png`;
   };
 
   const generarImagenTicket = async (): Promise<{ dataUrl: string; nombreArchivo: string }> => {
@@ -247,7 +308,8 @@ export const TicketModal: React.FC<TicketModalProps> = ({
         try {
           await navigator.share({
             files: [archivo],
-            title: `Comprobante N° ${numeroTicketFormateado} - Tolk Importados`,
+            title: `Comprobante N° ${numeroTicketFormateado}${esConsolidado ? ` (${pedidos.length} artículos)` : ''} - Tolk Importados`,
+            text: construirMensajeCompartir(),
           });
           compartidoConArchivo = true;
           onMostrarToast('Comprobante PNG compartido');
@@ -300,10 +362,12 @@ export const TicketModal: React.FC<TicketModalProps> = ({
               </div>
               <div>
                 <h3 className="text-sm sm:text-base font-bold text-white leading-tight">
-                  Vista Previa del Comprobante
+                  {esConsolidado ? 'Vista Previa de Ticket Unificado' : 'Vista Previa del Comprobante'}
                 </h3>
                 <p className="text-[11px] text-slate-400">
-                  Listo para descargar o enviar al cliente
+                  {esConsolidado
+                    ? `${pedidos.length} artículos consolidados para ${clienteDisplay}`
+                    : 'Listo para descargar o enviar al cliente'}
                 </p>
               </div>
             </div>
@@ -460,65 +524,126 @@ export const TicketModal: React.FC<TicketModalProps> = ({
                 <div className="space-y-2.5">
                   <div className="bg-white rounded-xl p-3 border border-slate-200/90 shadow-2xs space-y-2">
                     <div className="flex items-start justify-between gap-2">
-                      <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
+                      <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400 flex items-center gap-1.5 flex-shrink-0">
                         <User className="w-3.5 h-3.5 text-[#b8860b]" />
                         Cliente
                       </span>
-                      <span className="text-sm font-extrabold text-slate-900 text-right">
-                        {pedido.cliente}
-                      </span>
-                    </div>
-
-                    <div className="border-t border-slate-100"></div>
-
-                    <div className="flex items-start justify-between gap-3">
-                      <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400 flex items-center gap-1.5 flex-shrink-0">
-                        <ShoppingBag className="w-3.5 h-3.5 text-[#b8860b]" />
-                        Artículo
-                      </span>
-                      <span className="text-xs font-bold text-slate-800 text-right leading-snug">
-                        {pedido.articulo}
-                      </span>
-                    </div>
-
-                    <div className="border-t border-slate-100"></div>
-
-                    <div className="grid grid-cols-2 gap-2 pt-0.5">
-                      <div className="bg-slate-50 rounded-lg px-2.5 py-1.5 border border-slate-200/70">
-                        <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 flex items-center gap-1">
-                          <Ruler className="w-3 h-3 text-[#b8860b]" />
-                          Talle / N°
+                      <div className="text-right">
+                        <span className="text-sm font-extrabold text-slate-900 block leading-snug">
+                          {clienteDisplay}
                         </span>
-                        <span className="text-xs font-extrabold text-slate-800 block mt-0.5">
-                          {pedido.numero || '—'}
-                        </span>
-                      </div>
-
-                      <div className="bg-slate-50 rounded-lg px-2.5 py-1.5 border border-slate-200/70">
-                        <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 flex items-center gap-1">
-                          <Palette className="w-3 h-3 text-[#b8860b]" />
-                          Color
-                        </span>
-                        <span className="text-xs font-extrabold text-slate-800 block mt-0.5 truncate">
-                          {pedido.color || '—'}
-                        </span>
+                        {esConsolidado && (
+                          <span className="inline-block mt-0.5 text-[9px] font-extrabold uppercase tracking-wider text-[#966909] bg-amber-50 border border-amber-200 px-1.5 py-0.5 rounded">
+                            {pedidos.length} artículos incluidos
+                          </span>
+                        )}
                       </div>
                     </div>
+
+                    {!esConsolidado && pedidos[0] ? (
+                      <>
+                        <div className="border-t border-slate-100"></div>
+
+                        <div className="flex items-start justify-between gap-3">
+                          <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400 flex items-center gap-1.5 flex-shrink-0">
+                            <ShoppingBag className="w-3.5 h-3.5 text-[#b8860b]" />
+                            Artículo
+                          </span>
+                          <span className="text-xs font-bold text-slate-800 text-right leading-snug">
+                            {pedidos[0].articulo}
+                          </span>
+                        </div>
+
+                        <div className="border-t border-slate-100"></div>
+
+                        <div className="grid grid-cols-2 gap-2 pt-0.5">
+                          <div className="bg-slate-50 rounded-lg px-2.5 py-1.5 border border-slate-200/70">
+                            <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 flex items-center gap-1">
+                              <Ruler className="w-3 h-3 text-[#b8860b]" />
+                              Talle / N°
+                            </span>
+                            <span className="text-xs font-extrabold text-slate-800 block mt-0.5">
+                              {pedidos[0].numero || '—'}
+                            </span>
+                          </div>
+
+                          <div className="bg-slate-50 rounded-lg px-2.5 py-1.5 border border-slate-200/70">
+                            <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 flex items-center gap-1">
+                              <Palette className="w-3 h-3 text-[#b8860b]" />
+                              Color
+                            </span>
+                            <span className="text-xs font-extrabold text-slate-800 block mt-0.5 truncate">
+                              {pedidos[0].color || '—'}
+                            </span>
+                          </div>
+                        </div>
+                      </>
+                    ) : (
+                      <>
+                        <div className="border-t border-slate-100"></div>
+                        <div className="flex items-center justify-between">
+                          <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
+                            <ShoppingBag className="w-3 h-3 text-[#b8860b]" />
+                            Detalle de artículos
+                          </span>
+                          <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">
+                            Valor
+                          </span>
+                        </div>
+
+                        <div className="divide-y divide-slate-100">
+                          {pedidos.map((item, idx) => {
+                            const itemVenta = Number(item.precioVenta) || 0;
+                            const itemSena = Number(item.sena) || 0;
+                            return (
+                              <div key={item.id} className="py-2 first:pt-1 last:pb-0.5 flex items-start justify-between gap-2.5">
+                                <div className="min-w-0 flex-1">
+                                  <p className="text-xs font-extrabold text-slate-800 leading-snug">
+                                    <span className="text-[#966909] mr-1">{idx + 1}.</span>
+                                    {item.articulo}
+                                  </p>
+                                  <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 mt-0.5 text-[10px] text-slate-500 font-medium">
+                                    <span>Talle/N°: <strong className="text-slate-700">{item.numero || '—'}</strong></span>
+                                    <span>•</span>
+                                    <span>Color: <strong className="text-slate-700">{item.color || '—'}</strong></span>
+                                  </div>
+                                </div>
+
+                                <div className="text-right flex-shrink-0">
+                                  <span className="text-xs font-extrabold text-slate-900 block">
+                                    {formatearPlata(itemVenta)}
+                                  </span>
+                                  {itemSena > 0 && (
+                                    <span className="text-[10px] font-bold text-[#966909] block">
+                                      Seña: {formatearPlata(itemSena)}
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </>
+                    )}
                   </div>
 
                   {/* Financial Breakdown (Customer-facing ONLY: Venta, Seña/Abonado, Saldo) */}
                   <div className="bg-white rounded-xl p-3.5 border border-slate-200/90 shadow-2xs space-y-2">
                     <div className="flex items-center justify-between text-xs">
-                      <span className="text-slate-500 font-semibold">Precio Venta</span>
+                      <span className="text-slate-500 font-semibold">
+                        {esConsolidado ? 'Total general' : 'Precio Venta'}
+                      </span>
                       <span className="font-bold text-slate-900 text-sm">
-                        {formatearPlata(venta)}
+                        {formatearPlata(totalVenta)}
                       </span>
                     </div>
 
                     <div className="flex items-center justify-between text-xs">
-                      <span className="text-slate-500 font-semibold">Monto abonado / Seña</span>
+                      <span className="text-slate-500 font-semibold">
+                        {esConsolidado ? 'Total abonado / Seña total' : 'Monto abonado / Seña'}
+                      </span>
                       <span className="font-bold text-[#966909] text-sm">
-                        {formatearPlata(sena)}
+                        {formatearPlata(totalSena)}
                       </span>
                     </div>
 
@@ -538,7 +663,7 @@ export const TicketModal: React.FC<TicketModalProps> = ({
                             esPagoTotal ? 'text-emerald-700' : 'text-amber-800'
                           }`}
                         >
-                          Saldo restante
+                          {esConsolidado ? 'Saldo restante total' : 'Saldo restante'}
                         </span>
                         <span className="text-[10px] text-slate-500 font-medium">
                           {esPagoTotal ? 'Sin saldo pendiente' : 'A abonar al retirar / recibir'}

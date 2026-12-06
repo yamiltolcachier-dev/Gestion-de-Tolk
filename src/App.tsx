@@ -4,7 +4,7 @@
  */
 
 import React, { useState, useEffect, useMemo, useRef } from 'react';
-import { PackageOpen, Plus, Sparkles, Smartphone, Download, ShieldCheck } from 'lucide-react';
+import { PackageOpen, Plus, Sparkles, Smartphone, Download, ShieldCheck, Layers, X } from 'lucide-react';
 import { User } from 'firebase/auth';
 import { Pedido, EstadoPedido, ModoVista, FiltroPago, ResumenFinanciero } from './types';
 import {
@@ -15,6 +15,8 @@ import {
   exportarCSV,
   exportarCopiaSeguridadLocalStorage,
   formatearMes,
+  formatearPlata,
+  normalizarNombreCliente,
   incrementarContadorTicket,
 } from './utils/helpers';
 import {
@@ -79,8 +81,9 @@ export default function App() {
   // Modal states
   const [modalPedidoAbierto, setModalPedidoAbierto] = useState(false);
   const [pedidoAEditar, setPedidoAEditar] = useState<Pedido | null>(null);
-  const [pedidoTicket, setPedidoTicket] = useState<Pedido | null>(null);
+  const [pedidosTicket, setPedidosTicket] = useState<Pedido[]>([]);
   const [numeroTicketActual, setNumeroTicketActual] = useState<number>(1);
+  const [selectedOrderIds, setSelectedOrderIds] = useState<string[]>([]);
   const [modalQR, setModalQR] = useState(false);
 
   // Confirmation modal state
@@ -313,6 +316,28 @@ export default function App() {
     });
   }, [pedidos, busqueda, filtroMes, filtroProveedor, filtroEstado, filtroPago]);
 
+  // Group all loaded orders by normalized client name for automatic unified tickets
+  const pedidosPorCliente = useMemo(() => {
+    const mapa: Record<string, Pedido[]> = {};
+    pedidos.forEach((p) => {
+      const clave = normalizarNombreCliente(p.cliente);
+      if (!clave) return;
+      if (!mapa[clave]) mapa[clave] = [];
+      mapa[clave].push(p);
+    });
+    return mapa;
+  }, [pedidos]);
+
+  const selectedOrders = useMemo(
+    () => pedidos.filter((p) => selectedOrderIds.includes(p.id)),
+    [pedidos, selectedOrderIds]
+  );
+
+  const totalSeleccionado = useMemo(
+    () => selectedOrders.reduce((acc, p) => acc + (Number(p.precioVenta) || 0), 0),
+    [selectedOrders]
+  );
+
   // Reset all active filters
   const handleResetFiltros = () => {
     setBusqueda('');
@@ -419,6 +444,7 @@ export default function App() {
       esPeligroso: true,
       accion: async () => {
         setLocalPedidos((prev) => prev.filter((item) => item.id !== p.id));
+        setSelectedOrderIds((prev) => prev.filter((id) => id !== p.id));
         setConfirmConfig((prev) => ({ ...prev, abierto: false }));
         mostrarToast('Pedido eliminado correctamente');
 
@@ -462,9 +488,40 @@ export default function App() {
     }
   };
 
+  const handleToggleSelectOrder = (id: string) => {
+    setSelectedOrderIds((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
+    );
+  };
+
+  const handleToggleSelectAllVisible = (ids: string[], selected: boolean) => {
+    setSelectedOrderIds((prev) => {
+      if (selected) {
+        return Array.from(new Set([...prev, ...ids]));
+      }
+      const removeSet = new Set(ids);
+      return prev.filter((id) => !removeSet.has(id));
+    });
+  };
+
   const handleAbrirTicket = (p: Pedido) => {
     setNumeroTicketActual(incrementarContadorTicket());
-    setPedidoTicket(p);
+    setPedidosTicket([p]);
+  };
+
+  const handleAbrirTicketUnificado = (pedidosCliente: Pedido[]) => {
+    if (pedidosCliente.length === 0) return;
+    setNumeroTicketActual(incrementarContadorTicket());
+    setPedidosTicket(pedidosCliente);
+  };
+
+  const handleGenerarTicketSeleccionados = () => {
+    if (selectedOrders.length < 2) {
+      mostrarToast('Marcá al menos 2 pedidos para generar el ticket unificado', 'error');
+      return;
+    }
+    setNumeroTicketActual(incrementarContadorTicket());
+    setPedidosTicket(selectedOrders);
   };
 
   // Backups and sample loaders
@@ -516,6 +573,7 @@ export default function App() {
       esPeligroso: true,
       accion: () => {
         setLocalPedidos([]);
+        setSelectedOrderIds([]);
         mostrarToast('Todos los pedidos locales han sido eliminados');
         setConfirmConfig((prev) => ({ ...prev, abierto: false }));
       },
@@ -663,10 +721,15 @@ export default function App() {
                 <div className="hidden lg:block">
                   <OrderTable
                     pedidos={pedidosFiltrados}
+                    selectedIds={selectedOrderIds}
+                    onToggleSelect={handleToggleSelectOrder}
+                    onToggleSelectAllVisible={handleToggleSelectAllVisible}
+                    pedidosPorCliente={pedidosPorCliente}
                     onCambiarEstado={handleCambiarEstado}
                     onCompletarPago={handleCompletarPago}
                     onCopiarWhatsApp={handleCopiarWhatsApp}
                     onAbrirTicket={handleAbrirTicket}
+                    onAbrirTicketUnificado={handleAbrirTicketUnificado}
                     onEditar={handleEditar}
                     onEliminar={handleEliminar}
                   />
@@ -674,18 +737,26 @@ export default function App() {
 
                 {/* Mobile & Tablet Card View */}
                 <div className="lg:hidden divide-y divide-[#272c35]/70">
-                  {pedidosFiltrados.map((p) => (
-                    <OrderMobileCard
-                      key={p.id}
-                      pedido={p}
-                      onCambiarEstado={handleCambiarEstado}
-                      onCompletarPago={handleCompletarPago}
-                      onCopiarWhatsApp={handleCopiarWhatsApp}
-                      onAbrirTicket={handleAbrirTicket}
-                      onEditar={handleEditar}
-                      onEliminar={handleEliminar}
-                    />
-                  ))}
+                  {pedidosFiltrados.map((p) => {
+                    const claveCliente = normalizarNombreCliente(p.cliente);
+                    const mismos = claveCliente ? pedidosPorCliente[claveCliente] || [] : [];
+                    return (
+                      <OrderMobileCard
+                        key={p.id}
+                        pedido={p}
+                        seleccionado={selectedOrderIds.includes(p.id)}
+                        onToggleSelect={handleToggleSelectOrder}
+                        pedidosMismoCliente={mismos}
+                        onCambiarEstado={handleCambiarEstado}
+                        onCompletarPago={handleCompletarPago}
+                        onCopiarWhatsApp={handleCopiarWhatsApp}
+                        onAbrirTicket={handleAbrirTicket}
+                        onAbrirTicketUnificado={handleAbrirTicketUnificado}
+                        onEditar={handleEditar}
+                        onEliminar={handleEliminar}
+                      />
+                    );
+                  })}
                 </div>
               </section>
             )}
@@ -694,10 +765,15 @@ export default function App() {
             {modoVista === 'mes' && (
               <MonthGroupsView
                 pedidos={pedidosFiltrados}
+                selectedIds={selectedOrderIds}
+                onToggleSelect={handleToggleSelectOrder}
+                onToggleSelectAllVisible={handleToggleSelectAllVisible}
+                pedidosPorCliente={pedidosPorCliente}
                 onCambiarEstado={handleCambiarEstado}
                 onCompletarPago={handleCompletarPago}
                 onCopiarWhatsApp={handleCopiarWhatsApp}
                 onAbrirTicket={handleAbrirTicket}
+                onAbrirTicketUnificado={handleAbrirTicketUnificado}
                 onEditar={handleEditar}
                 onEliminar={handleEliminar}
                 onMostrarToast={mostrarToast}
@@ -708,10 +784,15 @@ export default function App() {
             {modoVista === 'proveedor' && (
               <SupplierGroupsView
                 pedidos={pedidosFiltrados}
+                selectedIds={selectedOrderIds}
+                onToggleSelect={handleToggleSelectOrder}
+                onToggleSelectAllVisible={handleToggleSelectAllVisible}
+                pedidosPorCliente={pedidosPorCliente}
                 onCambiarEstado={handleCambiarEstado}
                 onCompletarPago={handleCompletarPago}
                 onCopiarWhatsApp={handleCopiarWhatsApp}
                 onAbrirTicket={handleAbrirTicket}
+                onAbrirTicketUnificado={handleAbrirTicketUnificado}
                 onEditar={handleEditar}
                 onEliminar={handleEliminar}
                 onMostrarToast={mostrarToast}
@@ -770,10 +851,57 @@ export default function App() {
         onMostrarToast={mostrarToast}
       />
 
+      {/* Floating Selection Bar for Manual Consolidated Ticket */}
+      {selectedOrders.length > 0 && (
+        <div className="fixed bottom-20 sm:bottom-6 left-1/2 -translate-x-1/2 z-40 w-[calc(100%-1.5rem)] max-w-xl">
+          <div className="bg-[#101216]/95 backdrop-blur-md border border-[#d4af37]/55 rounded-2xl px-3.5 py-2.5 shadow-2xl shadow-black/80 flex flex-wrap sm:flex-nowrap items-center justify-between gap-2.5">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="w-8 h-8 rounded-xl bg-[#d4af37]/15 border border-[#d4af37]/30 flex items-center justify-center text-[#d4af37] flex-shrink-0">
+                <Layers className="w-4 h-4" />
+              </div>
+              <div className="min-w-0">
+                <p className="text-xs font-extrabold text-white truncate">
+                  {selectedOrders.length}{' '}
+                  {selectedOrders.length === 1 ? 'pedido seleccionado' : 'pedidos seleccionados'}
+                </p>
+                <p className="text-[11px] text-slate-400">
+                  Total:{' '}
+                  <span className="text-[#f3d06b] font-bold">
+                    {formatearPlata(totalSeleccionado)}
+                  </span>
+                  {selectedOrders.length === 1 && ' • Marcá 1 más'}
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2 ml-auto">
+              <button
+                type="button"
+                onClick={() => setSelectedOrderIds([])}
+                title="Limpiar selección"
+                aria-label="Limpiar selección"
+                className="p-2 rounded-xl bg-[#1c2026] hover:bg-[#272c35] text-slate-300 border border-[#272c35] transition"
+              >
+                <X className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                onClick={handleGenerarTicketSeleccionados}
+                disabled={selectedOrders.length < 2}
+                className="px-3.5 py-2 rounded-xl bg-gradient-to-r from-[#f3d06b] via-[#d4af37] to-[#b8860b] hover:from-[#fcebc2] hover:to-[#d4af37] disabled:opacity-45 disabled:cursor-not-allowed text-[#08090b] font-extrabold text-xs flex items-center gap-1.5 shadow-lg shadow-[#d4af37]/20 transition active:scale-95 whitespace-nowrap"
+              >
+                <Layers className="w-3.5 h-3.5 stroke-[2.5]" />
+                <span>Generar Ticket Seleccionados</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       <TicketModal
-        pedido={pedidoTicket}
+        pedidos={pedidosTicket}
         numeroTicket={numeroTicketActual}
-        onCerrar={() => setPedidoTicket(null)}
+        onCerrar={() => setPedidosTicket([])}
         onMostrarToast={mostrarToast}
       />
 
