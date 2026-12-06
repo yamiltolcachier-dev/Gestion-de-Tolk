@@ -3,7 +3,6 @@ import { toPng, toBlob } from 'html-to-image';
 import {
   X,
   Download,
-  MessageSquare,
   Phone,
   Calendar,
   User,
@@ -14,14 +13,11 @@ import {
   Clock,
   Receipt,
   Loader2,
-  ExternalLink,
   Share2,
 } from 'lucide-react';
 import { Pedido } from '../types';
 import {
   formatearPlata,
-  copiarAlPortapapeles,
-  generarMensajeWhatsAppTicket,
   formatearNumeroTicket,
 } from '../utils/helpers';
 
@@ -39,13 +35,10 @@ export const TicketModal: React.FC<TicketModalProps> = ({
   onMostrarToast,
 }) => {
   const ticketRef = useRef<HTMLDivElement>(null);
+  const preloadedBlobRef = useRef<Blob | null>(null);
   const [descargando, setDescargando] = useState(false);
   const [compartiendo, setCompartiendo] = useState(false);
   const [mostrarEnlaceWhatsApp, setMostrarEnlaceWhatsApp] = useState(false);
-
-  useEffect(() => {
-    setMostrarEnlaceWhatsApp(false);
-  }, [pedido?.id, numeroTicket]);
 
   const fechaEmision = useMemo(() => {
     if (!pedido) return '';
@@ -59,8 +52,94 @@ export const TicketModal: React.FC<TicketModalProps> = ({
       hour: '2-digit',
       minute: '2-digit',
     });
-    return `${fecha} • ${hora} hs`;
+    return `${fecha} • ${hora}`;
   }, [pedido]);
+
+  const numeroTicketFormateado = formatearNumeroTicket(numeroTicket);
+  const whatsappUrl = 'https://wa.me/';
+
+  const generarBlobTicket = async (): Promise<{ blob: Blob; nombreArchivo: string }> => {
+    if (!ticketRef.current) {
+      throw new Error('Ticket no disponible');
+    }
+
+    const clienteLimpio = (pedido?.cliente || 'cliente')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/gi, '_')
+      .replace(/^_+|_+$/g, '')
+      .slice(0, 30);
+    const fechaArchivo = new Date().toISOString().slice(0, 10);
+    const nombreArchivo = `Ticket_${numeroTicketFormateado}_Tolk_Importados_${clienteLimpio}_${fechaArchivo}.png`;
+
+    let blob: Blob | null = null;
+    try {
+      blob = await toBlob(ticketRef.current, {
+        pixelRatio: 3,
+        backgroundColor: '#0b0c0e',
+      });
+    } catch {
+      blob = await toBlob(ticketRef.current, {
+        pixelRatio: 3,
+        skipFonts: true,
+        backgroundColor: '#0b0c0e',
+      });
+    }
+
+    if (!blob) {
+      let dataUrl: string;
+      try {
+        dataUrl = await toPng(ticketRef.current, {
+          pixelRatio: 3,
+          backgroundColor: '#0b0c0e',
+        });
+      } catch {
+        dataUrl = await toPng(ticketRef.current, {
+          pixelRatio: 3,
+          skipFonts: true,
+          backgroundColor: '#0b0c0e',
+        });
+      }
+      const res = await fetch(dataUrl);
+      blob = await res.blob();
+    }
+
+    return { blob, nombreArchivo };
+  };
+
+  useEffect(() => {
+    setMostrarEnlaceWhatsApp(false);
+    preloadedBlobRef.current = null;
+    if (!pedido) return;
+
+    let cancelado = false;
+    const timer = window.setTimeout(() => {
+      if (!ticketRef.current || cancelado) return;
+      toBlob(ticketRef.current, {
+        pixelRatio: 3,
+        backgroundColor: '#0b0c0e',
+      })
+        .catch(() =>
+          ticketRef.current
+            ? toBlob(ticketRef.current, {
+                pixelRatio: 3,
+                skipFonts: true,
+                backgroundColor: '#0b0c0e',
+              })
+            : null
+        )
+        .then((blob) => {
+          if (!cancelado && blob) {
+            preloadedBlobRef.current = blob;
+          }
+        })
+        .catch(() => {});
+    }, 80);
+
+    return () => {
+      cancelado = true;
+      window.clearTimeout(timer);
+    };
+  }, [pedido?.id, numeroTicket, fechaEmision]);
 
   if (!pedido) return null;
 
@@ -71,10 +150,6 @@ export const TicketModal: React.FC<TicketModalProps> = ({
   const tituloComprobante = esPagoTotal
     ? 'COMPROBANTE DE PAGO TOTAL'
     : 'COMPROBANTE DE SEÑA';
-
-  const numeroTicketFormateado = formatearNumeroTicket(numeroTicket);
-  const textoWhatsApp = generarMensajeWhatsAppTicket(pedido, fechaEmision, numeroTicket);
-  const whatsappUrl = `https://wa.me/?text=${encodeURIComponent(textoWhatsApp)}`;
 
   const abrirWhatsApp = (url: string) => {
     const waLink = document.createElement('a');
@@ -105,7 +180,6 @@ export const TicketModal: React.FC<TicketModalProps> = ({
     try {
       dataUrl = await toPng(ticketRef.current, {
         pixelRatio: 3,
-        cacheBust: true,
         backgroundColor: '#0b0c0e',
       });
     } catch {
@@ -118,35 +192,6 @@ export const TicketModal: React.FC<TicketModalProps> = ({
     }
 
     return { dataUrl, nombreArchivo: construirNombreArchivo() };
-  };
-
-  const generarBlobTicket = async (): Promise<{ blob: Blob; nombreArchivo: string }> => {
-    if (!ticketRef.current) {
-      throw new Error('Ticket no disponible');
-    }
-
-    let blob: Blob | null = null;
-    try {
-      blob = await toBlob(ticketRef.current, {
-        pixelRatio: 3,
-        cacheBust: true,
-        backgroundColor: '#0b0c0e',
-      });
-    } catch {
-      blob = await toBlob(ticketRef.current, {
-        pixelRatio: 3,
-        skipFonts: true,
-        backgroundColor: '#0b0c0e',
-      });
-    }
-
-    if (!blob) {
-      const { dataUrl, nombreArchivo } = await generarImagenTicket();
-      const res = await fetch(dataUrl);
-      return { blob: await res.blob(), nombreArchivo };
-    }
-
-    return { blob, nombreArchivo: construirNombreArchivo() };
   };
 
   const descargarArchivoDataUrl = (dataUrl: string, nombreArchivo: string) => {
@@ -177,14 +222,24 @@ export const TicketModal: React.FC<TicketModalProps> = ({
     if (!ticketRef.current || descargando || compartiendo) return;
     setCompartiendo(true);
     try {
-      const { blob, nombreArchivo } = await generarBlobTicket();
+      let blob = preloadedBlobRef.current;
+      const nombreArchivo = construirNombreArchivo();
+
+      if (!blob) {
+        const generado = await generarBlobTicket();
+        blob = generado.blob;
+        preloadedBlobRef.current = blob;
+      }
+
       const archivo = new File([blob], nombreArchivo, { type: 'image/png' });
-      const esMovil = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+      const esDispositivoTactilOMovil =
+        /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) ||
+        (navigator.maxTouchPoints ?? 0) > 0;
 
       let compartidoConArchivo = false;
 
       if (
-        esMovil &&
+        esDispositivoTactilOMovil &&
         typeof navigator.share === 'function' &&
         typeof navigator.canShare === 'function' &&
         navigator.canShare({ files: [archivo] })
@@ -192,11 +247,10 @@ export const TicketModal: React.FC<TicketModalProps> = ({
         try {
           await navigator.share({
             files: [archivo],
-            title: `Ticket N° ${numeroTicketFormateado} - Tolk Importados`,
-            text: `Comprobante de ${pedido.cliente} - Tolk Importados`,
+            title: `Comprobante N° ${numeroTicketFormateado} - Tolk Importados`,
           });
           compartidoConArchivo = true;
-          onMostrarToast('Comprobante PNG compartido por WhatsApp');
+          onMostrarToast('Comprobante PNG compartido');
         } catch (shareErr) {
           if (shareErr instanceof Error && shareErr.name === 'AbortError') {
             compartidoConArchivo = true;
@@ -218,7 +272,7 @@ export const TicketModal: React.FC<TicketModalProps> = ({
 
         setMostrarEnlaceWhatsApp(true);
         abrirWhatsApp(whatsappUrl);
-        onMostrarToast('Redirigiendo a WhatsApp para compartir el comprobante (PNG)...');
+        onMostrarToast('Imagen PNG copiada. Redirigiendo a WhatsApp para pegarla y enviarla...');
       }
     } catch (err) {
       console.error('Error al compartir imagen del ticket:', err);
@@ -226,16 +280,6 @@ export const TicketModal: React.FC<TicketModalProps> = ({
     } finally {
       setCompartiendo(false);
     }
-  };
-
-  const handleCopiarParaWhatsApp = () => {
-    copiarAlPortapapeles(textoWhatsApp).then((ok) => {
-      if (ok) {
-        onMostrarToast('Texto copiado. Redirigiendo a WhatsApp...');
-      } else {
-        onMostrarToast('Abriendo WhatsApp con el comprobante...', 'success');
-      }
-    });
   };
 
   return (
@@ -567,18 +611,6 @@ export const TicketModal: React.FC<TicketModalProps> = ({
                 <span>{compartiendo ? 'Preparando envío...' : 'Compartir comprobante (PNG)'}</span>
               </button>
             </div>
-
-            <a
-              href={whatsappUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              onClick={handleCopiarParaWhatsApp}
-              className="w-full bg-[#181c23] hover:bg-[#1f252e] text-emerald-300 border border-emerald-500/35 font-bold px-4 py-2.5 rounded-xl text-xs sm:text-sm flex items-center justify-center gap-2 transition active:scale-95"
-            >
-              <MessageSquare className="w-4 h-4" />
-              <span>Copiar texto para WhatsApp</span>
-              <ExternalLink className="w-3.5 h-3.5 opacity-80" />
-            </a>
 
             {mostrarEnlaceWhatsApp && (
               <a

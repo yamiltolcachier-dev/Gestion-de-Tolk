@@ -291,41 +291,6 @@ export function generarMensajeWhatsAppCliente(p: Pedido): string {
   return texto;
 }
 
-export function generarMensajeWhatsAppTicket(
-  p: Pedido,
-  fechaEmision: string,
-  numeroTicket?: number
-): string {
-  const venta = Number(p.precioVenta) || 0;
-  const sena = Number(p.sena) || 0;
-  const saldoRestante = Math.max(0, venta - sena);
-  const titulo = saldoRestante > 0 ? 'COMPROBANTE DE SEÑA' : 'COMPROBANTE DE PAGO TOTAL';
-
-  let texto = `🧾 *TOLK IMPORTADOS*\n`;
-  if (typeof numeroTicket === 'number') {
-    texto += `🎫 *N° TICKET:* ${formatearNumeroTicket(numeroTicket)}\n`;
-  }
-  texto += `📞 Tel: 3455405647\n`;
-  texto += `📅 Emisión: ${fechaEmision}\n`;
-  texto += `━━━━━━━━━━━━━━━━━━━━\n`;
-  texto += `🏷️ *${titulo}*\n`;
-  texto += `━━━━━━━━━━━━━━━━━━━━\n\n`;
-  texto += `👤 *Cliente:* ${p.cliente}\n`;
-  texto += `🛍️ *Artículo:* ${p.articulo}\n`;
-  texto += `📏 *Talle / N°:* ${p.numero || '—'}\n`;
-  texto += `🎨 *Color:* ${p.color || '—'}\n\n`;
-  texto += `💲 *Precio Venta:* ${formatearPlata(venta)}\n`;
-  texto += `💵 *Monto abonado / Seña:* ${formatearPlata(sena)}\n`;
-  if (saldoRestante > 0) {
-    texto += `⏳ *SALDO RESTANTE:* *${formatearPlata(saldoRestante)}*\n`;
-  } else {
-    texto += `✅ *SALDO RESTANTE:* *${formatearPlata(0)} (PAGO TOTAL)*\n`;
-  }
-  texto += `\n━━━━━━━━━━━━━━━━━━━━\n`;
-  texto += `✨ *¡Gracias por elegirnos!*`;
-  return texto;
-}
-
 export function generarMensajeWhatsAppProveedor(proveedor: string, pedidos: Pedido[], mes?: string): string {
   let texto = `📋 *PEDIDO TOLK IMPORTADOS - ${proveedor.toUpperCase()}*\n`;
   if (mes) texto += `🗓️ Campaña / Mes: *${formatearMes(mes)}*\n`;
