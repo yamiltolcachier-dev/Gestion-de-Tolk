@@ -69,6 +69,16 @@ export const TicketModal: React.FC<TicketModalProps> = ({
   const textoWhatsApp = generarMensajeWhatsAppTicket(pedido, fechaEmision, numeroTicket);
   const whatsappUrl = `https://wa.me/?text=${encodeURIComponent(textoWhatsApp)}`;
 
+  const abrirWhatsApp = (url: string) => {
+    const waLink = document.createElement('a');
+    waLink.href = url;
+    waLink.target = '_blank';
+    waLink.rel = 'noopener noreferrer';
+    document.body.appendChild(waLink);
+    waLink.click();
+    document.body.removeChild(waLink);
+  };
+
   const handleDescargarPNG = async () => {
     if (!ticketRef.current || descargando) return;
     setDescargando(true);
@@ -89,20 +99,70 @@ export const TicketModal: React.FC<TicketModalProps> = ({
         });
       }
 
-      const link = document.createElement('a');
       const clienteLimpio = (pedido.cliente || 'cliente')
         .toLowerCase()
         .replace(/[^a-z0-9]+/gi, '_')
         .replace(/^_+|_+$/g, '')
         .slice(0, 30);
       const fechaArchivo = new Date().toISOString().slice(0, 10);
-      link.download = `Ticket_${numeroTicketFormateado}_Tolk_Importados_${clienteLimpio}_${fechaArchivo}.png`;
+      const nombreArchivo = `Ticket_${numeroTicketFormateado}_Tolk_Importados_${clienteLimpio}_${fechaArchivo}.png`;
+
+      const link = document.createElement('a');
+      link.download = nombreArchivo;
       link.href = dataUrl;
       document.body.appendChild(link);
       link.click();
       document.body.removeChild(link);
 
-      onMostrarToast('Comprobante PNG descargado con éxito');
+      let compartidoConArchivo = false;
+      try {
+        const res = await fetch(dataUrl);
+        const blob = await res.blob();
+
+        if (
+          typeof ClipboardItem !== 'undefined' &&
+          navigator.clipboard &&
+          typeof navigator.clipboard.write === 'function'
+        ) {
+          try {
+            await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
+          } catch {
+            // Clipboard image write is optional; continue with WhatsApp redirect
+          }
+        }
+
+        const esMovil = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+        const archivo = new File([blob], nombreArchivo, { type: 'image/png' });
+
+        if (
+          esMovil &&
+          typeof navigator.share === 'function' &&
+          typeof navigator.canShare === 'function' &&
+          navigator.canShare({ files: [archivo] })
+        ) {
+          try {
+            await navigator.share({
+              files: [archivo],
+              title: `Ticket N° ${numeroTicketFormateado} - Tolk Importados`,
+              text: `Comprobante de ${pedido.cliente} - Tolk Importados`,
+            });
+            compartidoConArchivo = true;
+            onMostrarToast('Comprobante PNG descargado y compartido');
+          } catch (shareErr) {
+            if (shareErr instanceof Error && shareErr.name === 'AbortError') {
+              compartidoConArchivo = true;
+              onMostrarToast('Comprobante PNG descargado con éxito');
+            }
+          }
+        }
+      } catch {
+        // Fallback to direct WhatsApp redirect below
+      }
+
+      if (!compartidoConArchivo) {
+        abrirWhatsApp(whatsappUrl);
+        onMostrarToast('PNG descargado. Redirigiendo a WhatsApp para compartirlo...');
+      }
     } catch (err) {
       console.error('Error al generar imagen del ticket:', err);
       onMostrarToast('No se pudo descargar la imagen del comprobante', 'error');
