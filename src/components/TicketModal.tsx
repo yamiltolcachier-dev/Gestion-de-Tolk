@@ -1,5 +1,5 @@
-import React, { useRef, useState, useMemo } from 'react';
-import { toPng } from 'html-to-image';
+import React, { useRef, useState, useMemo, useEffect } from 'react';
+import { toPng, toBlob } from 'html-to-image';
 import {
   X,
   Download,
@@ -41,6 +41,11 @@ export const TicketModal: React.FC<TicketModalProps> = ({
   const ticketRef = useRef<HTMLDivElement>(null);
   const [descargando, setDescargando] = useState(false);
   const [compartiendo, setCompartiendo] = useState(false);
+  const [mostrarEnlaceWhatsApp, setMostrarEnlaceWhatsApp] = useState(false);
+
+  useEffect(() => {
+    setMostrarEnlaceWhatsApp(false);
+  }, [pedido?.id, numeroTicket]);
 
   const fechaEmision = useMemo(() => {
     if (!pedido) return '';
@@ -81,6 +86,16 @@ export const TicketModal: React.FC<TicketModalProps> = ({
     document.body.removeChild(waLink);
   };
 
+  const construirNombreArchivo = () => {
+    const clienteLimpio = (pedido.cliente || 'cliente')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/gi, '_')
+      .replace(/^_+|_+$/g, '')
+      .slice(0, 30);
+    const fechaArchivo = new Date().toISOString().slice(0, 10);
+    return `Ticket_${numeroTicketFormateado}_Tolk_Importados_${clienteLimpio}_${fechaArchivo}.png`;
+  };
+
   const generarImagenTicket = async (): Promise<{ dataUrl: string; nombreArchivo: string }> => {
     if (!ticketRef.current) {
       throw new Error('Ticket no disponible');
@@ -102,15 +117,36 @@ export const TicketModal: React.FC<TicketModalProps> = ({
       });
     }
 
-    const clienteLimpio = (pedido.cliente || 'cliente')
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/gi, '_')
-      .replace(/^_+|_+$/g, '')
-      .slice(0, 30);
-    const fechaArchivo = new Date().toISOString().slice(0, 10);
-    const nombreArchivo = `Ticket_${numeroTicketFormateado}_Tolk_Importados_${clienteLimpio}_${fechaArchivo}.png`;
+    return { dataUrl, nombreArchivo: construirNombreArchivo() };
+  };
 
-    return { dataUrl, nombreArchivo };
+  const generarBlobTicket = async (): Promise<{ blob: Blob; nombreArchivo: string }> => {
+    if (!ticketRef.current) {
+      throw new Error('Ticket no disponible');
+    }
+
+    let blob: Blob | null = null;
+    try {
+      blob = await toBlob(ticketRef.current, {
+        pixelRatio: 3,
+        cacheBust: true,
+        backgroundColor: '#0b0c0e',
+      });
+    } catch {
+      blob = await toBlob(ticketRef.current, {
+        pixelRatio: 3,
+        skipFonts: true,
+        backgroundColor: '#0b0c0e',
+      });
+    }
+
+    if (!blob) {
+      const { dataUrl, nombreArchivo } = await generarImagenTicket();
+      const res = await fetch(dataUrl);
+      return { blob: await res.blob(), nombreArchivo };
+    }
+
+    return { blob, nombreArchivo: construirNombreArchivo() };
   };
 
   const descargarArchivoDataUrl = (dataUrl: string, nombreArchivo: string) => {
@@ -120,6 +156,12 @@ export const TicketModal: React.FC<TicketModalProps> = ({
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
+  };
+
+  const descargarArchivoBlob = (blob: Blob, nombreArchivo: string) => {
+    const objectUrl = URL.createObjectURL(blob);
+    descargarArchivoDataUrl(objectUrl, nombreArchivo);
+    setTimeout(() => URL.revokeObjectURL(objectUrl), 1500);
   };
 
   const handleDescargarPNG = async () => {
@@ -141,55 +183,48 @@ export const TicketModal: React.FC<TicketModalProps> = ({
     if (!ticketRef.current || descargando || compartiendo) return;
     setCompartiendo(true);
     try {
-      const { dataUrl, nombreArchivo } = await generarImagenTicket();
-      descargarArchivoDataUrl(dataUrl, nombreArchivo);
+      const { blob, nombreArchivo } = await generarBlobTicket();
+      const archivo = new File([blob], nombreArchivo, { type: 'image/png' });
+      const esMovil = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
 
       let compartidoConArchivo = false;
-      try {
-        const res = await fetch(dataUrl);
-        const blob = await res.blob();
+
+      if (
+        esMovil &&
+        typeof navigator.share === 'function' &&
+        typeof navigator.canShare === 'function' &&
+        navigator.canShare({ files: [archivo] })
+      ) {
+        try {
+          await navigator.share({
+            files: [archivo],
+            title: `Ticket N° ${numeroTicketFormateado} - Tolk Importados`,
+            text: `Comprobante de ${pedido.cliente} - Tolk Importados`,
+          });
+          compartidoConArchivo = true;
+          onMostrarToast('Comprobante PNG compartido por WhatsApp');
+        } catch (shareErr) {
+          if (shareErr instanceof Error && shareErr.name === 'AbortError') {
+            compartidoConArchivo = true;
+            onMostrarToast('Envío cancelado');
+          }
+        }
+      }
+
+      if (!compartidoConArchivo) {
+        descargarArchivoBlob(blob, nombreArchivo);
 
         if (
           typeof ClipboardItem !== 'undefined' &&
           navigator.clipboard &&
           typeof navigator.clipboard.write === 'function'
         ) {
-          try {
-            await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
-          } catch {
-            // Clipboard image write is optional; continue with WhatsApp share/redirect
-          }
+          void navigator.clipboard
+            .write([new ClipboardItem({ 'image/png': blob })])
+            .catch(() => {});
         }
 
-        const esMovil = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
-        const archivo = new File([blob], nombreArchivo, { type: 'image/png' });
-
-        if (
-          esMovil &&
-          typeof navigator.share === 'function' &&
-          typeof navigator.canShare === 'function' &&
-          navigator.canShare({ files: [archivo] })
-        ) {
-          try {
-            await navigator.share({
-              files: [archivo],
-              title: `Ticket N° ${numeroTicketFormateado} - Tolk Importados`,
-              text: `Comprobante de ${pedido.cliente} - Tolk Importados`,
-            });
-            compartidoConArchivo = true;
-            onMostrarToast('Comprobante PNG listo para compartir');
-          } catch (shareErr) {
-            if (shareErr instanceof Error && shareErr.name === 'AbortError') {
-              compartidoConArchivo = true;
-              onMostrarToast('Comprobante PNG descargado');
-            }
-          }
-        }
-      } catch {
-        // Fallback to direct WhatsApp redirect below
-      }
-
-      if (!compartidoConArchivo) {
+        setMostrarEnlaceWhatsApp(true);
         abrirWhatsApp(whatsappUrl);
         onMostrarToast('PNG listo. Redirigiendo a WhatsApp para compartir la imagen...');
       }
@@ -552,6 +587,17 @@ export const TicketModal: React.FC<TicketModalProps> = ({
               <span>Copiar texto para WhatsApp</span>
               <ExternalLink className="w-3.5 h-3.5 opacity-80" />
             </a>
+
+            {mostrarEnlaceWhatsApp && (
+              <a
+                href={whatsappUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="w-full text-center text-[11px] font-semibold text-emerald-400 hover:text-emerald-300 underline underline-offset-2 py-0.5 transition"
+              >
+                Imagen PNG lista — Si no se abrió automáticamente, tocá aquí para abrir WhatsApp
+              </a>
+            )}
           </div>
         </div>
       </div>
