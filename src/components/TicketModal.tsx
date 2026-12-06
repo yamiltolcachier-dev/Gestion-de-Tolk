@@ -158,12 +158,6 @@ export const TicketModal: React.FC<TicketModalProps> = ({
     document.body.removeChild(link);
   };
 
-  const descargarArchivoBlob = (blob: Blob, nombreArchivo: string) => {
-    const objectUrl = URL.createObjectURL(blob);
-    descargarArchivoDataUrl(objectUrl, nombreArchivo);
-    setTimeout(() => URL.revokeObjectURL(objectUrl), 1500);
-  };
-
   const handleDescargarPNG = async () => {
     if (!ticketRef.current || descargando || compartiendo) return;
     setDescargando(true);
@@ -212,8 +206,6 @@ export const TicketModal: React.FC<TicketModalProps> = ({
       }
 
       if (!compartidoConArchivo) {
-        descargarArchivoBlob(blob, nombreArchivo);
-
         if (
           typeof ClipboardItem !== 'undefined' &&
           navigator.clipboard &&
@@ -226,7 +218,7 @@ export const TicketModal: React.FC<TicketModalProps> = ({
 
         setMostrarEnlaceWhatsApp(true);
         abrirWhatsApp(whatsappUrl);
-        onMostrarToast('PNG listo. Redirigiendo a WhatsApp para compartir la imagen...');
+        onMostrarToast('Redirigiendo a WhatsApp para compartir el comprobante (PNG)...');
       }
     } catch (err) {
       console.error('Error al compartir imagen del ticket:', err);
