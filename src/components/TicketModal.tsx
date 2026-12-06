@@ -15,6 +15,7 @@ import {
   Receipt,
   Loader2,
   ExternalLink,
+  Share2,
 } from 'lucide-react';
 import { Pedido } from '../types';
 import {
@@ -39,6 +40,7 @@ export const TicketModal: React.FC<TicketModalProps> = ({
 }) => {
   const ticketRef = useRef<HTMLDivElement>(null);
   const [descargando, setDescargando] = useState(false);
+  const [compartiendo, setCompartiendo] = useState(false);
 
   const fechaEmision = useMemo(() => {
     if (!pedido) return '';
@@ -79,40 +81,68 @@ export const TicketModal: React.FC<TicketModalProps> = ({
     document.body.removeChild(waLink);
   };
 
+  const generarImagenTicket = async (): Promise<{ dataUrl: string; nombreArchivo: string }> => {
+    if (!ticketRef.current) {
+      throw new Error('Ticket no disponible');
+    }
+
+    let dataUrl: string;
+    try {
+      dataUrl = await toPng(ticketRef.current, {
+        pixelRatio: 3,
+        cacheBust: true,
+        backgroundColor: '#0b0c0e',
+      });
+    } catch {
+      // Fallback if cross-origin webfont stylesheets block font embedding on mobile browsers
+      dataUrl = await toPng(ticketRef.current, {
+        pixelRatio: 3,
+        skipFonts: true,
+        backgroundColor: '#0b0c0e',
+      });
+    }
+
+    const clienteLimpio = (pedido.cliente || 'cliente')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/gi, '_')
+      .replace(/^_+|_+$/g, '')
+      .slice(0, 30);
+    const fechaArchivo = new Date().toISOString().slice(0, 10);
+    const nombreArchivo = `Ticket_${numeroTicketFormateado}_Tolk_Importados_${clienteLimpio}_${fechaArchivo}.png`;
+
+    return { dataUrl, nombreArchivo };
+  };
+
+  const descargarArchivoDataUrl = (dataUrl: string, nombreArchivo: string) => {
+    const link = document.createElement('a');
+    link.download = nombreArchivo;
+    link.href = dataUrl;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+  };
+
   const handleDescargarPNG = async () => {
-    if (!ticketRef.current || descargando) return;
+    if (!ticketRef.current || descargando || compartiendo) return;
     setDescargando(true);
     try {
-      let dataUrl: string;
-      try {
-        dataUrl = await toPng(ticketRef.current, {
-          pixelRatio: 3,
-          cacheBust: true,
-          backgroundColor: '#0b0c0e',
-        });
-      } catch {
-        // Fallback if cross-origin webfont stylesheets block font embedding on mobile browsers
-        dataUrl = await toPng(ticketRef.current, {
-          pixelRatio: 3,
-          skipFonts: true,
-          backgroundColor: '#0b0c0e',
-        });
-      }
+      const { dataUrl, nombreArchivo } = await generarImagenTicket();
+      descargarArchivoDataUrl(dataUrl, nombreArchivo);
+      onMostrarToast('Comprobante PNG descargado con éxito');
+    } catch (err) {
+      console.error('Error al generar imagen del ticket:', err);
+      onMostrarToast('No se pudo descargar la imagen del comprobante', 'error');
+    } finally {
+      setDescargando(false);
+    }
+  };
 
-      const clienteLimpio = (pedido.cliente || 'cliente')
-        .toLowerCase()
-        .replace(/[^a-z0-9]+/gi, '_')
-        .replace(/^_+|_+$/g, '')
-        .slice(0, 30);
-      const fechaArchivo = new Date().toISOString().slice(0, 10);
-      const nombreArchivo = `Ticket_${numeroTicketFormateado}_Tolk_Importados_${clienteLimpio}_${fechaArchivo}.png`;
-
-      const link = document.createElement('a');
-      link.download = nombreArchivo;
-      link.href = dataUrl;
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
+  const handleCompartirPNG = async () => {
+    if (!ticketRef.current || descargando || compartiendo) return;
+    setCompartiendo(true);
+    try {
+      const { dataUrl, nombreArchivo } = await generarImagenTicket();
+      descargarArchivoDataUrl(dataUrl, nombreArchivo);
 
       let compartidoConArchivo = false;
       try {
@@ -127,7 +157,7 @@ export const TicketModal: React.FC<TicketModalProps> = ({
           try {
             await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
           } catch {
-            // Clipboard image write is optional; continue with WhatsApp redirect
+            // Clipboard image write is optional; continue with WhatsApp share/redirect
           }
         }
 
@@ -147,11 +177,11 @@ export const TicketModal: React.FC<TicketModalProps> = ({
               text: `Comprobante de ${pedido.cliente} - Tolk Importados`,
             });
             compartidoConArchivo = true;
-            onMostrarToast('Comprobante PNG descargado y compartido');
+            onMostrarToast('Comprobante PNG listo para compartir');
           } catch (shareErr) {
             if (shareErr instanceof Error && shareErr.name === 'AbortError') {
               compartidoConArchivo = true;
-              onMostrarToast('Comprobante PNG descargado con éxito');
+              onMostrarToast('Comprobante PNG descargado');
             }
           }
         }
@@ -161,13 +191,13 @@ export const TicketModal: React.FC<TicketModalProps> = ({
 
       if (!compartidoConArchivo) {
         abrirWhatsApp(whatsappUrl);
-        onMostrarToast('PNG descargado. Redirigiendo a WhatsApp para compartirlo...');
+        onMostrarToast('PNG listo. Redirigiendo a WhatsApp para compartir la imagen...');
       }
     } catch (err) {
-      console.error('Error al generar imagen del ticket:', err);
-      onMostrarToast('No se pudo descargar la imagen del comprobante', 'error');
+      console.error('Error al compartir imagen del ticket:', err);
+      onMostrarToast('No se pudo preparar la imagen del comprobante', 'error');
     } finally {
-      setDescargando(false);
+      setCompartiendo(false);
     }
   };
 
@@ -480,27 +510,43 @@ export const TicketModal: React.FC<TicketModalProps> = ({
           </div>
 
           {/* Export Action Buttons */}
-          <div className="p-4 sm:px-5 sm:py-4 bg-[#101216] border-t border-[#272c35] flex flex-col sm:flex-row gap-2.5">
-            <button
-              type="button"
-              onClick={handleDescargarPNG}
-              disabled={descargando}
-              className="flex-1 bg-gradient-to-r from-[#f3d06b] via-[#d4af37] to-[#b8860b] hover:from-[#fcebc2] hover:to-[#d4af37] disabled:opacity-60 text-[#08090b] font-extrabold px-4 py-2.5 rounded-xl text-xs sm:text-sm flex items-center justify-center gap-2 shadow-lg shadow-[#d4af37]/20 transition active:scale-95"
-            >
-              {descargando ? (
-                <Loader2 className="w-4 h-4 animate-spin" />
-              ) : (
-                <Download className="w-4 h-4 stroke-[2.5]" />
-              )}
-              <span>{descargando ? 'Generando PNG...' : 'Descargar imagen (PNG)'}</span>
-            </button>
+          <div className="p-4 sm:px-5 sm:py-4 bg-[#101216] border-t border-[#272c35] flex flex-col gap-2.5">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <button
+                type="button"
+                onClick={handleDescargarPNG}
+                disabled={descargando || compartiendo}
+                className="bg-gradient-to-r from-[#f3d06b] via-[#d4af37] to-[#b8860b] hover:from-[#fcebc2] hover:to-[#d4af37] disabled:opacity-60 text-[#08090b] font-extrabold px-3.5 py-2.5 rounded-xl text-xs flex items-center justify-center gap-2 shadow-lg shadow-[#d4af37]/20 transition active:scale-95"
+              >
+                {descargando ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <Download className="w-4 h-4 stroke-[2.5]" />
+                )}
+                <span>{descargando ? 'Generando PNG...' : 'Descargar imagen (PNG)'}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={handleCompartirPNG}
+                disabled={descargando || compartiendo}
+                className="bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 text-white font-extrabold px-3.5 py-2.5 rounded-xl text-xs flex items-center justify-center gap-2 shadow-lg shadow-emerald-600/20 transition active:scale-95"
+              >
+                {compartiendo ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <Share2 className="w-4 h-4 stroke-[2.5]" />
+                )}
+                <span>{compartiendo ? 'Preparando envío...' : 'Compartir comprobante (PNG)'}</span>
+              </button>
+            </div>
 
             <a
               href={whatsappUrl}
               target="_blank"
               rel="noopener noreferrer"
               onClick={handleCopiarParaWhatsApp}
-              className="flex-1 bg-emerald-600 hover:bg-emerald-500 text-white font-bold px-4 py-2.5 rounded-xl text-xs sm:text-sm flex items-center justify-center gap-2 shadow-lg shadow-emerald-600/20 transition active:scale-95"
+              className="w-full bg-[#181c23] hover:bg-[#1f252e] text-emerald-300 border border-emerald-500/35 font-bold px-4 py-2.5 rounded-xl text-xs sm:text-sm flex items-center justify-center gap-2 transition active:scale-95"
             >
               <MessageSquare className="w-4 h-4" />
               <span>Copiar texto para WhatsApp</span>
