@@ -15,6 +15,7 @@ interface MonthGroupsViewProps {
   onCambiarEstado: (id: string, nuevoEstado: EstadoPedido) => void;
   onCompletarPago: (id: string) => void;
   onCopiarWhatsApp: (p: Pedido) => void;
+  onAbrirTicket: (p: Pedido) => void;
   onEditar: (p: Pedido) => void;
   onEliminar: (p: Pedido) => void;
   onMostrarToast: (msg: string, tipo?: 'success' | 'error') => void;
@@ -25,6 +26,7 @@ export const MonthGroupsView: React.FC<MonthGroupsViewProps> = ({
   onCambiarEstado,
   onCompletarPago,
   onCopiarWhatsApp,
+  onAbrirTicket,
   onEditar,
   onEliminar,
   onMostrarToast,
@@ -237,6 +239,7 @@ export const MonthGroupsView: React.FC<MonthGroupsViewProps> = ({
                     onCambiarEstado={onCambiarEstado}
                     onCompletarPago={onCompletarPago}
                     onCopiarWhatsApp={onCopiarWhatsApp}
+                    onAbrirTicket={onAbrirTicket}
                     onEditar={onEditar}
                     onEliminar={onEliminar}
                   />
@@ -251,6 +254,7 @@ export const MonthGroupsView: React.FC<MonthGroupsViewProps> = ({
                       onCambiarEstado={onCambiarEstado}
                       onCompletarPago={onCompletarPago}
                       onCopiarWhatsApp={onCopiarWhatsApp}
+                      onAbrirTicket={onAbrirTicket}
                       onEditar={onEditar}
                       onEliminar={onEliminar}
                     />

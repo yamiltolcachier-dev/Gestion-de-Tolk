@@ -1,6 +1,29 @@
 import { Pedido, EstadoPedido } from '../types';
 
 export const STORAGE_KEY = 'emprendedor_pedidos_v1';
+export const TICKET_COUNTER_KEY = 'tolk_ticket_counter_v1';
+
+let fallbackTicketCounter = 0;
+
+export function incrementarContadorTicket(): number {
+  try {
+    const raw = localStorage.getItem(TICKET_COUNTER_KEY);
+    const actual = raw ? parseInt(raw, 10) : 0;
+    const base = Number.isFinite(actual) && actual >= 0 ? actual : 0;
+    const siguiente = base + 1;
+    localStorage.setItem(TICKET_COUNTER_KEY, String(siguiente));
+    fallbackTicketCounter = siguiente;
+    return siguiente;
+  } catch {
+    fallbackTicketCounter += 1;
+    return fallbackTicketCounter;
+  }
+}
+
+export function formatearNumeroTicket(numero: number): string {
+  const limpio = Number.isFinite(numero) && numero >= 1 ? Math.floor(numero) : 1;
+  return String(limpio).padStart(4, '0');
+}
 
 export function formatearPlata(valor: number | undefined | null): string {
   const num = typeof valor === 'number' ? valor : parseFloat(String(valor)) || 0;
@@ -265,6 +288,41 @@ export function generarMensajeWhatsAppCliente(p: Pedido): string {
   texto += `📌 *Estado del pedido:* ${p.estado}\n`;
   if (p.notas) texto += `📝 *Observaciones:* ${p.notas}\n`;
   texto += `\n¡Gracias por confiar en TOLK IMPORTADOS! 🤝`;
+  return texto;
+}
+
+export function generarMensajeWhatsAppTicket(
+  p: Pedido,
+  fechaEmision: string,
+  numeroTicket?: number
+): string {
+  const venta = Number(p.precioVenta) || 0;
+  const sena = Number(p.sena) || 0;
+  const saldoRestante = Math.max(0, venta - sena);
+  const titulo = saldoRestante > 0 ? 'COMPROBANTE DE SEÑA' : 'COMPROBANTE DE PAGO TOTAL';
+
+  let texto = `🧾 *TOLK IMPORTADOS*\n`;
+  if (typeof numeroTicket === 'number') {
+    texto += `🎫 *N° TICKET:* ${formatearNumeroTicket(numeroTicket)}\n`;
+  }
+  texto += `📞 Tel: 3455405647\n`;
+  texto += `📅 Emisión: ${fechaEmision}\n`;
+  texto += `━━━━━━━━━━━━━━━━━━━━\n`;
+  texto += `🏷️ *${titulo}*\n`;
+  texto += `━━━━━━━━━━━━━━━━━━━━\n\n`;
+  texto += `👤 *Cliente:* ${p.cliente}\n`;
+  texto += `🛍️ *Artículo:* ${p.articulo}\n`;
+  texto += `📏 *Talle / N°:* ${p.numero || '—'}\n`;
+  texto += `🎨 *Color:* ${p.color || '—'}\n\n`;
+  texto += `💲 *Precio Venta:* ${formatearPlata(venta)}\n`;
+  texto += `💵 *Monto abonado / Seña:* ${formatearPlata(sena)}\n`;
+  if (saldoRestante > 0) {
+    texto += `⏳ *SALDO RESTANTE:* *${formatearPlata(saldoRestante)}*\n`;
+  } else {
+    texto += `✅ *SALDO RESTANTE:* *${formatearPlata(0)} (PAGO TOTAL)*\n`;
+  }
+  texto += `\n━━━━━━━━━━━━━━━━━━━━\n`;
+  texto += `✨ *¡Gracias por elegirnos!*`;
   return texto;
 }
 

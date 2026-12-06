@@ -15,6 +15,7 @@ import {
   exportarCSV,
   exportarCopiaSeguridadLocalStorage,
   formatearMes,
+  incrementarContadorTicket,
 } from './utils/helpers';
 import {
   subscribeToAuth,
@@ -39,6 +40,7 @@ import { SupplierGroupsView } from './components/SupplierGroupsView';
 import { MonthGroupsView } from './components/MonthGroupsView';
 import { OrderModal } from './components/OrderModal';
 import { QRCodeModal } from './components/QRCodeModal';
+import { TicketModal } from './components/TicketModal';
 import { ConfirmationModal } from './components/ConfirmationModal';
 import { MobileBottomNav } from './components/MobileBottomNav';
 import { FirebaseSyncBar } from './components/FirebaseSyncBar';
@@ -77,6 +79,8 @@ export default function App() {
   // Modal states
   const [modalPedidoAbierto, setModalPedidoAbierto] = useState(false);
   const [pedidoAEditar, setPedidoAEditar] = useState<Pedido | null>(null);
+  const [pedidoTicket, setPedidoTicket] = useState<Pedido | null>(null);
+  const [numeroTicketActual, setNumeroTicketActual] = useState<number>(1);
   const [modalQR, setModalQR] = useState(false);
 
   // Confirmation modal state
@@ -458,6 +462,11 @@ export default function App() {
     }
   };
 
+  const handleAbrirTicket = (p: Pedido) => {
+    setNumeroTicketActual(incrementarContadorTicket());
+    setPedidoTicket(p);
+  };
+
   // Backups and sample loaders
   const handleImportarJSON = (e: React.ChangeEvent<HTMLInputElement>) => {
     const archivo = e.target.files?.[0];
@@ -657,6 +666,7 @@ export default function App() {
                     onCambiarEstado={handleCambiarEstado}
                     onCompletarPago={handleCompletarPago}
                     onCopiarWhatsApp={handleCopiarWhatsApp}
+                    onAbrirTicket={handleAbrirTicket}
                     onEditar={handleEditar}
                     onEliminar={handleEliminar}
                   />
@@ -671,6 +681,7 @@ export default function App() {
                       onCambiarEstado={handleCambiarEstado}
                       onCompletarPago={handleCompletarPago}
                       onCopiarWhatsApp={handleCopiarWhatsApp}
+                      onAbrirTicket={handleAbrirTicket}
                       onEditar={handleEditar}
                       onEliminar={handleEliminar}
                     />
@@ -686,6 +697,7 @@ export default function App() {
                 onCambiarEstado={handleCambiarEstado}
                 onCompletarPago={handleCompletarPago}
                 onCopiarWhatsApp={handleCopiarWhatsApp}
+                onAbrirTicket={handleAbrirTicket}
                 onEditar={handleEditar}
                 onEliminar={handleEliminar}
                 onMostrarToast={mostrarToast}
@@ -699,6 +711,7 @@ export default function App() {
                 onCambiarEstado={handleCambiarEstado}
                 onCompletarPago={handleCompletarPago}
                 onCopiarWhatsApp={handleCopiarWhatsApp}
+                onAbrirTicket={handleAbrirTicket}
                 onEditar={handleEditar}
                 onEliminar={handleEliminar}
                 onMostrarToast={mostrarToast}
@@ -754,6 +767,13 @@ export default function App() {
       <QRCodeModal
         abierto={modalQR}
         onCerrar={() => setModalQR(false)}
+        onMostrarToast={mostrarToast}
+      />
+
+      <TicketModal
+        pedido={pedidoTicket}
+        numeroTicket={numeroTicketActual}
+        onCerrar={() => setPedidoTicket(null)}
         onMostrarToast={mostrarToast}
       />
 

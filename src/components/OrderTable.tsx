@@ -1,5 +1,5 @@
 import React from 'react';
-import { DollarSign, MessageSquare, Edit3, Trash2 } from 'lucide-react';
+import { DollarSign, MessageSquare, Edit3, Trash2, Receipt } from 'lucide-react';
 import { Pedido, EstadoPedido } from '../types';
 import { formatearPlata, obtenerBadgeEstado, formatearMes } from '../utils/helpers';
 
@@ -8,6 +8,7 @@ interface OrderTableProps {
   onCambiarEstado: (id: string, nuevoEstado: EstadoPedido) => void;
   onCompletarPago: (id: string) => void;
   onCopiarWhatsApp: (p: Pedido) => void;
+  onAbrirTicket: (p: Pedido) => void;
   onEditar: (p: Pedido) => void;
   onEliminar: (p: Pedido) => void;
   ocultarColumnaProveedor?: boolean;
@@ -18,6 +19,7 @@ export const OrderTable: React.FC<OrderTableProps> = ({
   onCambiarEstado,
   onCompletarPago,
   onCopiarWhatsApp,
+  onAbrirTicket,
   onEditar,
   onEliminar,
   ocultarColumnaProveedor = false,
@@ -174,6 +176,16 @@ export const OrderTable: React.FC<OrderTableProps> = ({
                         <DollarSign className="w-4 h-4" />
                       </button>
                     )}
+
+                    <button
+                      type="button"
+                      onClick={() => onAbrirTicket(p)}
+                      title="Generar comprobante / Ticket"
+                      className="px-2 py-1 text-[#f3d06b] bg-[#d4af37]/10 hover:bg-[#d4af37]/20 border border-[#d4af37]/30 rounded-lg text-[11px] font-bold flex items-center gap-1 transition"
+                    >
+                      <Receipt className="w-3.5 h-3.5" />
+                      <span>Ticket</span>
+                    </button>
 
                     <button
                       type="button"

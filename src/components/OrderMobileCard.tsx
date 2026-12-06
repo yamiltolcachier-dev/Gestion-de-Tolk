@@ -1,5 +1,5 @@
 import React from 'react';
-import { DollarSign, MessageSquare, Edit3, Trash2, CheckCircle2, Calendar } from 'lucide-react';
+import { DollarSign, MessageSquare, Edit3, Trash2, CheckCircle2, Calendar, Receipt } from 'lucide-react';
 import { Pedido, EstadoPedido } from '../types';
 import { formatearPlata, obtenerBadgeEstado, formatearMes } from '../utils/helpers';
 
@@ -8,6 +8,7 @@ interface OrderMobileCardProps {
   onCambiarEstado: (id: string, nuevoEstado: EstadoPedido) => void;
   onCompletarPago: (id: string) => void;
   onCopiarWhatsApp: (p: Pedido) => void;
+  onAbrirTicket: (p: Pedido) => void;
   onEditar: (p: Pedido) => void;
   onEliminar: (p: Pedido) => void;
   ocultarProveedor?: boolean;
@@ -18,6 +19,7 @@ export const OrderMobileCard: React.FC<OrderMobileCardProps> = ({
   onCambiarEstado,
   onCompletarPago,
   onCopiarWhatsApp,
+  onAbrirTicket,
   onEditar,
   onEliminar,
   ocultarProveedor = false,
@@ -148,6 +150,15 @@ export const OrderMobileCard: React.FC<OrderMobileCardProps> = ({
             <span>Saldar 100%</span>
           </button>
         )}
+
+        <button
+          type="button"
+          onClick={() => onAbrirTicket(p)}
+          className="px-2.5 py-1.5 bg-[#d4af37]/15 hover:bg-[#d4af37]/25 text-[#f7e5a8] border border-[#d4af37]/30 rounded-xl text-xs font-bold flex items-center gap-1 active:scale-95 transition"
+        >
+          <Receipt className="w-3.5 h-3.5 text-[#d4af37]" />
+          <span>Ticket</span>
+        </button>
 
         <button
           type="button"
