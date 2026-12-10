@@ -104,6 +104,36 @@ export function obtenerMesActual(): string {
   return `${year}-${month}`;
 }
 
+export function desplazarMes(mesStr: string, delta: number): string {
+  const match = mesStr.match(/^(\d{4})-(\d{2})$/);
+  const base = match
+    ? new Date(parseInt(match[1], 10), parseInt(match[2], 10) - 1, 1)
+    : new Date(new Date().getFullYear(), new Date().getMonth(), 1);
+  base.setMonth(base.getMonth() + delta);
+  const year = base.getFullYear();
+  const month = String(base.getMonth() + 1).padStart(2, '0');
+  return `${year}-${month}`;
+}
+
+export function obtenerMesDePedido(p: Pedido): string {
+  const mesExplicito = p.mesPedido?.trim();
+  if (mesExplicito && /^\d{4}-(0[1-9]|1[0-2])$/.test(mesExplicito)) {
+    return mesExplicito;
+  }
+
+  const fechaRef = p.fechaCreacion || p.fechaActualizacion;
+  if (fechaRef) {
+    const fecha = new Date(fechaRef);
+    if (!Number.isNaN(fecha.getTime())) {
+      const year = fecha.getFullYear();
+      const month = String(fecha.getMonth() + 1).padStart(2, '0');
+      return `${year}-${month}`;
+    }
+  }
+
+  return '';
+}
+
 const NOMBRES_MESES = [
   'Enero',
   'Febrero',

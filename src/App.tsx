@@ -18,6 +18,8 @@ import {
   formatearPlata,
   normalizarNombreCliente,
   incrementarContadorTicket,
+  obtenerMesActual,
+  obtenerMesDePedido,
 } from './utils/helpers';
 import {
   subscribeToAuth,
@@ -71,6 +73,8 @@ export default function App() {
   const prevCloudIdsRef = useRef<Set<string>>(new Set());
 
   // State for search and filters
+  const [mesActualCalendario, setMesActualCalendario] = useState<string>(() => obtenerMesActual());
+  const [mesResumen, setMesResumen] = useState<string>(() => obtenerMesActual());
   const [busqueda, setBusqueda] = useState('');
   const [modoVista, setModoVista] = useState<ModoVista>('lista');
   const [filtroMes, setFiltroMes] = useState('todos');
@@ -118,6 +122,29 @@ export default function App() {
       console.error('Error al guardar en localStorage:', err);
     }
   }, [localPedidos]);
+
+  // Auto-detect calendar month change so KPIs restart at $0 automatically on a new month
+  useEffect(() => {
+    const verificarCambioDeMes = () => {
+      const actual = obtenerMesActual();
+      setMesActualCalendario((prevActual) => {
+        if (prevActual !== actual) {
+          setMesResumen((prevResumen) => (prevResumen === prevActual ? actual : prevResumen));
+          return actual;
+        }
+        return prevActual;
+      });
+    };
+
+    window.addEventListener('focus', verificarCambioDeMes);
+    document.addEventListener('visibilitychange', verificarCambioDeMes);
+    const interval = window.setInterval(verificarCambioDeMes, 60000);
+    return () => {
+      window.removeEventListener('focus', verificarCambioDeMes);
+      document.removeEventListener('visibilitychange', verificarCambioDeMes);
+      window.clearInterval(interval);
+    };
+  }, []);
 
   // Listen to Firebase Auth state
   useEffect(() => {
@@ -222,26 +249,39 @@ export default function App() {
     return Array.from(setProv).sort((a, b) => a.localeCompare(b));
   }, [pedidos]);
 
-  // Calculate available months sorted descending (newest first)
+  // Calculate available months sorted descending (newest first), using order month or creation date fallback
   const mesesDisponibles = useMemo(() => {
     const setMeses = new Set<string>();
     pedidos.forEach((p) => {
-      if (p.mesPedido && p.mesPedido.trim()) {
-        setMeses.add(p.mesPedido.trim());
+      const mesRef = obtenerMesDePedido(p);
+      if (mesRef) {
+        setMeses.add(mesRef);
       }
     });
     return Array.from(setMeses).sort((a, b) => b.localeCompare(a));
   }, [pedidos]);
 
-  // Calculate overall metrics
+  // Month selector options always include current calendar month, selected month, and months with orders
+  const mesesSelector = useMemo(() => {
+    const setOpciones = new Set<string>(mesesDisponibles);
+    setOpciones.add(mesActualCalendario);
+    setOpciones.add(mesResumen);
+    return Array.from(setOpciones).sort((a, b) => b.localeCompare(a));
+  }, [mesesDisponibles, mesActualCalendario, mesResumen]);
+
+  // Calculate monthly KPI metrics strictly for the selected calendar month
   const stats: ResumenFinanciero = useMemo(() => {
     let totalVentas = 0;
     let totalSenas = 0;
     let saldoPendiente = 0;
     let totalCosto = 0;
     let pedidosConSaldo = 0;
+    let cantPedidosMes = 0;
 
     pedidos.forEach((p) => {
+      if (obtenerMesDePedido(p) !== mesResumen) return;
+
+      cantPedidosMes++;
       const v = Number(p.precioVenta) || 0;
       const s = Number(p.sena) || 0;
       const c = Number(p.precioCosto) || 0;
@@ -264,10 +304,10 @@ export default function App() {
       totalCosto,
       gananciaTotal,
       margen,
-      cantPedidos: pedidos.length,
+      cantPedidos: cantPedidosMes,
       pedidosConSaldo,
     };
-  }, [pedidos]);
+  }, [pedidos, mesResumen]);
 
   // Filtered orders list
   const pedidosFiltrados = useMemo(() => {
@@ -287,8 +327,8 @@ export default function App() {
 
       if (!coincideBusqueda) return false;
 
-      // Month matching
-      const mesActual = p.mesPedido?.trim() || '';
+      // Month matching (using explicit month or creation date safely)
+      const mesActual = obtenerMesDePedido(p);
       if (filtroMes === '__sin_mes__' && mesActual !== '') return false;
       if (filtroMes !== 'todos' && filtroMes !== '__sin_mes__' && mesActual !== filtroMes) {
         return false;
@@ -654,8 +694,21 @@ export default function App() {
           </button>
         </div>
 
-        {/* 1. Dashboard KPI Cards */}
-        <DashboardStats stats={stats} />
+        {/* 1. Dashboard KPI Cards (Monthly auto-reset & selector) */}
+        <DashboardStats
+          stats={stats}
+          mesSeleccionado={mesResumen}
+          mesActual={mesActualCalendario}
+          mesesOpciones={mesesSelector}
+          onCambiarMes={(nuevoMes) => {
+            setMesResumen(nuevoMes);
+            setFiltroMes((prev) => (prev === mesResumen ? nuevoMes : prev));
+          }}
+          filtroListaMes={filtroMes}
+          onToggleFiltroListaMes={() =>
+            setFiltroMes((prev) => (prev === mesResumen ? 'todos' : mesResumen))
+          }
+        />
 
         {/* 2. Filters & Mode Switcher */}
         <FiltersBar
